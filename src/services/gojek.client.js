@@ -3,7 +3,7 @@
 const axios = require('axios');
 const config = require('../config');
 
-const { authUrl, clientId, transactionsUrl, userAgent, timeoutMs } = config.gojek;
+const { authUrl, clientId, transactionsUrl, journalsUrl, userAgent, timeoutMs } = config.gojek;
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
@@ -54,4 +54,20 @@ function fetchTransactions(headers, params) {
   return axios.get(transactionsUrl, { headers, params, timeout: timeoutMs });
 }
 
-module.exports = { buildHeaders, requestOtp, exchangeOtp, refreshTokens, fetchTransactions };
+/**
+ * Journal search: sumber kedua untuk mutasi. Endpoint ledger ini memakai
+ * header dan bentuk body sendiri (bukan query string seperti analytics).
+ */
+function searchJournals(headers, body) {
+  return axios.post(journalsUrl, body, {
+    headers: {
+      ...headers,
+      Accept: 'application/json, text/plain, */*, application/vnd.journal.v1+json',
+      'authentication-type': 'go-id',
+      'Content-Type': 'application/json',
+    },
+    timeout: timeoutMs,
+  });
+}
+
+module.exports = { buildHeaders, requestOtp, exchangeOtp, refreshTokens, fetchTransactions, searchJournals };

@@ -113,6 +113,8 @@ Setelah server berjalan, buka alamat berikut di browser:
 | `PORT` | ➖ | Bawaan `3000` |
 | `PUBLIC_BASE_URL` | ➖ | Alamat publik untuk membentuk `qris_url`, contoh `https://api.tokomu.id` |
 | `TRUST_PROXY` | ➖ | Jumlah proxy di depan server, bawaan `1` (Nginx) |
+| `RATE_LIMIT_TRANSACTIONS_MAX` | ➖ | Maksimal request `/transactions` & `/transactions/all` per IP per window, bawaan `30` |
+| `RATE_LIMIT_TRANSACTIONS_WINDOW_MS` | ➖ | Panjang window rate limit dalam milidetik, bawaan `60000` |
 | `SESSION_FILE` | ➖ | Lokasi file sesi (access + refresh token), bawaan `.GOPAY_SESI_JANGAN_DIHAPUS.json` |
 
 > **Catatan keamanan — API key.** Cara yang disarankan adalah header `X-Api-Key`.
@@ -143,6 +145,56 @@ Setelah server berjalan, buka alamat berikut di browser:
 | `GET` | `/health` | 🌐 | Health check |
 
 🔑 butuh header `X-Api-Key` · 🌐 publik
+
+### 📄 Riwayat mutasi (`/transactions`)
+
+`startTime`/`endTime` dalam unix detik (opsional; bawaan 3 hari terakhir). `pageSize`
+adalah ukuran **per halaman** (1–100, bawaan `100`) — semua halaman diikuti, jadi
+respon berisi seluruh mutasi dalam rentang, bukan hanya halaman pertama.
+
+```json
+{
+  "success": true,
+  "source": "analytics",
+  "count": 137,
+  "truncated": false,
+  "total_amount": "4850000",
+  "data": { "transactions": [ { "amount": 25000, "status": "settlement", "time": "..." } ] }
+}
+```
+
+| Field | Arti |
+|---|---|
+| `source` | `analytics` atau `journal` — sumber yang benar-benar dipakai |
+| `count` | jumlah baris yang dikembalikan |
+| `truncated` | `true` = mentok di `HISTORY_MAX_ITEMS`, total belum tentu lengkap |
+
+**Sumber ganda.** Analytics dicoba lebih dulu. Bila kosong atau gagal (selain 401),
+endpoint journal (`/journals/search`) dipakai sebagai cadangan — journal adalah buku
+besar, sehingga mutasi yang belum muncul di analytics tetap bisa terbaca. Bila sesi
+mati (401), kedua sumber tidak dicoba karena butuh token yang sama.
+
+Pantau `source` beberapa hari: kalau pada jam tutup toko nilainya selalu `journal`,
+artinya analytics memang tertinggal dan laporan harian sebaiknya memakai journal.
+
+### 🙏 Kredit
+
+Basis proyek ini: **[kazamaofficial-git/gopay-api](https://github.com/kazamaofficial-git/gopay-api)** (MIT).
+
+Pagination dan sumber kedua (journal) diadaptasi dari
+**[kavionn/gobiz-payment](https://github.com/kavionn/gobiz-payment)** (MIT) — semuanya ada
+di satu berkas, [`gobiz.js`](https://github.com/kavionn/gobiz-payment/blob/main/gobiz.js):
+
+| Yang dipakai di sini | Berkas & fungsi asal |
+|---|---|
+| Bentuk request `POST /journals/search` (query DSL, header `application/vnd.journal.v1+json`) | `gobiz.js` → `getTransactionsJournal()` |
+| Urutan sumber: analytics dulu, journal sebagai cadangan | `gobiz.js` → `getHistory()` |
+| Parameter `from` / `size` / `start_time` / `end_time` | `gobiz.js` → `getTransactionsAnalytics()` |
+
+Dua hal yang sengaja berbeda dari implementasi asal: di sana fallback hanya aktif bila
+**bentuk** respons salah (respons kosong langsung dianggap selesai), dan login memakai
+`curl` sehingga password muncul di argumen proses. Di sini fallback juga aktif saat
+analytics mengembalikan nol baris, dan login memakai sesi berbasis token.
 
 ### 📥 Contoh Request
 

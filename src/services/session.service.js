@@ -4,6 +4,7 @@ const fs = require('fs');
 const config = require('../config');
 const gojek = require('./gojek.client');
 const logger = require('../utils/logger');
+const { AppError } = require('../utils/errors');
 
 let refreshInFlight = null;
 
@@ -78,6 +79,26 @@ async function getHeaders() {
   return gojek.buildHeaders(session.access_token);
 }
 
+/**
+ * Jalankan request dengan header sesi. Bila GoPay membalas 401, refresh token
+ * sekali lalu ulangi request-nya. Dipakai analytics maupun journal.
+ */
+async function withHeaders(request) {
+  const headers = await getHeaders();
+  if (!headers) {
+    throw new AppError(409, 'Sesi GoPay belum ada. Jalankan `npm run login` sekali di server.', 'SESSION_MISSING');
+  }
+  try {
+    return await request(headers);
+  } catch (err) {
+    if (err?.response?.status !== 401) throw err;
+    logger.warn('Sesi kedaluwarsa (401), memperbarui token');
+    const refreshed = await refresh();
+    if (!refreshed) throw err;
+    return request(gojek.buildHeaders(refreshed.access_token));
+  }
+}
+
 function startAutoRefresh() {
   const timer = setInterval(() => {
     const session = load();
@@ -89,4 +110,11 @@ function startAutoRefresh() {
   timer.unref();
 }
 
-module.exports = { create, refresh, getHeaders, startAutoRefresh, hasSession: () => Boolean(load()?.access_token) };
+module.exports = {
+  create,
+  refresh,
+  getHeaders,
+  withHeaders,
+  startAutoRefresh,
+  hasSession: () => Boolean(load()?.access_token),
+};

@@ -5,10 +5,15 @@ const payment = require('../services/payment.service');
 const history = require('../services/history.service');
 const logger = require('../utils/logger');
 const { requireApiKey } = require('../middleware/api-key');
+const { rateLimit } = require('../middleware/rate-limit');
 const { asyncHandler } = require('../middleware/async-handler');
+const config = require('../config');
 
 const router = Router();
 const merchantHeader = (req) => req.get('x-gopay-merchant-id') || null;
+
+// Batasi panggilan mutasi agar tidak memicu pembatasan akun di sisi GoPay.
+const transactionsLimit = rateLimit(config.rateLimit.transactions);
 
 // Cek pembayaran masuk (GET query atau POST body)
 router.all(
@@ -34,6 +39,7 @@ router.all(
 router.get(
   '/transactions',
   requireApiKey,
+  transactionsLimit,
   asyncHandler(async (req, res) => {
     res.json(await history.load({ ...req.query, merchantId: merchantHeader(req) }));
   })
@@ -43,6 +49,7 @@ router.get(
 router.get(
   '/transactions/all',
   requireApiKey,
+  transactionsLimit,
   asyncHandler(async (req, res) => {
     res.json(
       await history.load({

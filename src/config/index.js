@@ -40,6 +40,21 @@ module.exports = Object.freeze({
 
   logs: { max: 100 },
 
+  // Riwayat mutasi: batas halaman dan total item agar satu request tidak
+  // menarik ribuan baris (dan agar akumulasi halaman selalu berhenti).
+  history: {
+    pageSize: Number(env('HISTORY_PAGE_SIZE', '100')),
+    maxItems: Number(env('HISTORY_MAX_ITEMS', '1000')),
+  },
+
+  // Batas request untuk endpoint mutasi; bisa diatur dari .env.
+  rateLimit: {
+    transactions: {
+      windowMs: Number(env('RATE_LIMIT_TRANSACTIONS_WINDOW_MS', '60000')),
+      max: Number(env('RATE_LIMIT_TRANSACTIONS_MAX', '30')),
+    },
+  },
+
   session: {
     refreshCheckEveryMs: 30 * MINUTE,
     expiryMarginMs: 5 * MINUTE,
@@ -53,6 +68,7 @@ module.exports = Object.freeze({
       'GOJEK_TRANSACTIONS_URL',
       'https://api.gojekapi.com/merchant-analytics/v2/merchants/transactions'
     ),
+    journalsUrl: env('GOJEK_JOURNALS_URL', 'https://api.gobiz.co.id/journals/search'),
     userAgent: env(
       'GOJEK_USER_AGENT',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'

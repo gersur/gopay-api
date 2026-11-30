@@ -3,38 +3,20 @@
 const config = require('../config');
 const gojek = require('./gojek.client');
 const session = require('./session.service');
-const logger = require('../utils/logger');
-const { AppError } = require('../utils/errors');
 
 const STATUS = Object.freeze({
   PAID: 'SETTLEMENT,CAPTURE',
   ALL: 'SETTLEMENT,CAPTURE,REFUND,PARTIAL_REFUND',
 });
 const PAYMENT_TYPES = 'QRIS,GOPAY,OFFLINE_CREDIT_CARD,OFFLINE_DEBIT_CARD,CREDIT_CARD';
+const MAX_PAGES = 25;
 const DEFAULT_ISSUER = 'GoPay / Bank';
 
-/** Jalankan request ke Gojek; jika 401, perbarui token lalu coba sekali lagi. */
-async function withSession(request) {
-  const headers = await session.getHeaders();
-  if (!headers) {
-    throw new AppError(409, 'Sesi GoPay belum ada. Jalankan `npm run login` sekali di server.', 'SESSION_MISSING');
-  }
-  try {
-    return await request(headers);
-  } catch (err) {
-    if (err.response?.status !== 401) throw err;
-    logger.warn('Sesi kedaluwarsa (401), memperbarui token');
-    const refreshed = await session.refresh();
-    if (!refreshed) throw err;
-    return request(gojek.buildHeaders(refreshed.access_token));
-  }
-}
-
-/** Ambil mentah daftar transaksi dalam rentang waktu. */
-async function list({ from, to = new Date(), size = 20, statuses = STATUS.ALL, merchantId }) {
-  const response = await withSession((headers) =>
+/** Ambil satu halaman transaksi dari analytics. `offset` = parameter `from`. */
+async function list({ from, to = new Date(), size = 20, statuses = STATUS.ALL, merchantId, offset = 0 }) {
+  const response = await session.withHeaders((headers) =>
     gojek.fetchTransactions(headers, {
-      from: 0,
+      from: offset,
       size,
       statuses,
       payment_types: PAYMENT_TYPES,
@@ -45,6 +27,51 @@ async function list({ from, to = new Date(), size = 20, statuses = STATUS.ALL, m
   );
   const raw = response.data?.transactions || response.data?.data?.transactions || response.data?.data || [];
   return Array.isArray(raw) ? raw : [];
+}
+
+/**
+ * Ambil SEMUA transaksi dalam rentang dengan mengikuti pagination `from`/`size`.
+ *
+ * Berhenti ketika: halaman kosong, halaman pendek (= halaman terakhir), tidak ada
+ * id baru (endpoint mengabaikan offset), atau `maxItems`/batas halaman tercapai.
+ * Tanpa ini, satu halaman 20 baris dipakai sebagai "total hari ini".
+ */
+async function listAll(options = {}) {
+  const {
+    from,
+    to = new Date(),
+    size = config.history.pageSize,
+    statuses = STATUS.ALL,
+    merchantId,
+    maxItems = config.history.maxItems,
+    fetchPage,
+  } = options;
+
+  const pageOf = fetchPage || ((offset) => list({ from, to, size, statuses, merchantId, offset }));
+  const seen = new Set();
+  const items = [];
+  let offset = 0;
+
+  for (let page = 0; page < MAX_PAGES && items.length < maxItems; page += 1) {
+    const chunk = await pageOf(offset, size);
+    if (!Array.isArray(chunk) || chunk.length === 0) break;
+
+    let added = 0;
+    for (const tx of chunk) {
+      const key = readId(tx) || `${offset}:${added}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(tx);
+      added += 1;
+      if (items.length >= maxItems) break;
+    }
+
+    if (chunk.length < size) break;
+    if (added === 0) break;
+    offset += size;
+  }
+
+  return items;
 }
 
 const readAmount = (tx) =>
@@ -76,4 +103,4 @@ function toPaymentResult(tx) {
   };
 }
 
-module.exports = { STATUS, list, readAmount, readId, readTime, toHistoryItem, toPaymentResult };
+module.exports = { STATUS, list, listAll, readAmount, readId, readTime, toHistoryItem, toPaymentResult };

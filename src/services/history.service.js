@@ -1,6 +1,8 @@
 'use strict';
 
+const config = require('../config');
 const transactions = require('./transaction.service');
+const journal = require('./journal.service');
 const { badRequest } = require('../utils/errors');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -13,21 +15,57 @@ function fromUnixSeconds(value, fallback) {
   return new Date(seconds * 1000);
 }
 
-/** Riwayat mutasi dalam format ringkas. startTime/endTime dalam unix detik. */
+/** Sesi mati tidak perlu dicoba ke sumber lain: keduanya memakai token yang sama. */
+const isAuthError = (err) => err?.code === 'SESSION_MISSING' || err?.response?.status === 401;
+
+/**
+ * Riwayat mutasi dalam format ringkas. startTime/endTime dalam unix detik.
+ *
+ * - Mengikuti seluruh halaman analytics, bukan hanya halaman pertama.
+ * - Bila analytics kosong atau gagal, mencoba journal sebagai sumber kedua.
+ * - `source` memberi tahu sumber yang benar-benar dipakai, sehingga bisa dipantau
+ *   sumber mana yang punya data pada jam tutup toko.
+ */
 async function load({ startTime, endTime, pageSize, merchantId } = {}) {
   const now = new Date();
-  const size = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), MAX_PAGE_SIZE);
+  const size = Math.min(Math.max(parseInt(pageSize, 10) || config.history.pageSize, 1), MAX_PAGE_SIZE);
+  const from = fromUnixSeconds(startTime, new Date(now.getTime() - 3 * DAY_MS));
+  const to = fromUnixSeconds(endTime, now);
 
-  const items = await transactions.list({
-    from: fromUnixSeconds(startTime, new Date(now.getTime() - 3 * DAY_MS)),
-    to: fromUnixSeconds(endTime, now),
-    size,
-    merchantId,
-  });
+  let items = [];
+  let source = 'analytics';
+  let primaryError = null;
+
+  try {
+    items = await transactions.listAll({ from, to, size, merchantId });
+  } catch (err) {
+    if (isAuthError(err)) throw err;
+    primaryError = err;
+  }
+
+  if (items.length === 0) {
+    try {
+      const fromJournal = await journal.searchAll({ from, to, size, merchantId });
+      if (fromJournal.length > 0) {
+        items = fromJournal;
+        source = 'journal';
+      }
+    } catch (err) {
+      // Laporkan penyebab pertama (analytics) agar pesannya tidak menyesatkan.
+      throw primaryError || err;
+    }
+  }
+
+  if (items.length === 0 && primaryError) throw primaryError;
 
   const formatted = items.map(transactions.toHistoryItem);
+
   return {
     success: true,
+    source,
+    count: formatted.length,
+    // true = hasil mentok di batas keamanan, jadi total belum tentu lengkap.
+    truncated: formatted.length >= config.history.maxItems,
     total_amount: String(formatted.reduce((sum, tx) => sum + tx.amount, 0)),
     data: { transactions: formatted },
   };
