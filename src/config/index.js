@@ -1,7 +1,8 @@
 'use strict';
 
 const path = require('path');
-require('dotenv').config();
+// quiet: true -> jangan cetak pesan "injected env" saat start (bersih di docker logs).
+require('dotenv').config({ quiet: true });
 
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const MINUTE = 60 * 1000;

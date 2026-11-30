@@ -113,6 +113,18 @@ Setelah server berjalan, buka alamat berikut di browser:
 | `PORT` | ➖ | Bawaan `3000` |
 | `PUBLIC_BASE_URL` | ➖ | Alamat publik untuk membentuk `qris_url`, contoh `https://api.tokomu.id` |
 | `TRUST_PROXY` | ➖ | Jumlah proxy di depan server, bawaan `1` (Nginx) |
+| `SESSION_FILE` | ➖ | Lokasi file sesi (access + refresh token), bawaan `.GOPAY_SESI_JANGAN_DIHAPUS.json` |
+
+> **Catatan keamanan — API key.** Cara yang disarankan adalah header `X-Api-Key`.
+> Query `?api_key=` masih diterima demi kompatibilitas, tetapi kunci ikut tercatat di
+> access log server/proxy, riwayat browser, dan header `Referer`. Jangan pakai query
+> string di produksi; gunakan header.
+>
+> **Catatan keamanan — file sesi.** `SESSION_FILE` berisi `access_token` dan
+> `refresh_token` dalam bentuk plaintext (file `0600`). Siapa pun yang
+> bisa membaca file itu bisa membaca mutasi merchant. Jangan commit, jangan ikutkan ke
+> backup yang keluar dari host, dan hapus lalu `npm run login` ulang bila host dicurigai
+> bocor. Batasi juga izin direktori sesi (mis. `chmod 700 data`) saat deploy.
 
 ---
 
