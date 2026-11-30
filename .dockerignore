@@ -1,7 +1,10 @@
 node_modules
 .git
+.github
 .env
 .GOPAY_SESI_JANGAN_DIHAPUS.json
 data
 test
 *.log
+docker-compose*.yml
+docker-compose*.yaml

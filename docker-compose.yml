@@ -1,14 +1,60 @@
+# Runtime compose: memakai image yang sudah dipublikasikan di GHCR.
+#
+#   docker compose up -d
+#
+# Tidak ada `ports:` sama sekali. Container hanya bisa diakses oleh container
+# lain di jaringan yang sama (default: hermes_default, tempat Hermes berjalan).
+name: gopay-api
+
 services:
   gopay-api:
-    build: .
+    image: ghcr.io/gersur/gopay-api:${IMAGE_TAG:-main}
     container_name: gopay-api
     restart: unless-stopped
-    ports:
-      - "3000:3000"
+    init: true
+
     env_file:
       - .env
     environment:
+      NODE_ENV: production
       PORT: "3000"
       SESSION_FILE: /app/data/session.json
+      # Heap V8 dibatasi. Proses ini kecil (express + axios), 128 MB sudah lebih
+      # dari cukup; tanpa batas V8 boleh mengambil jauh lebih banyak dari kebutuhan.
+      NODE_OPTIONS: "--max-old-space-size=128 --max-semi-space-size=2"
+
+    # Tanpa port yang dipublish: tidak ada yang mendengarkan di LAN maupun tailnet.
+    networks:
+      - internal
+
     volumes:
       - ./data:/app/data
+
+    # --------------------------------------------------------------- least privilege
+    user: "1000:1000"            # user `node` di dalam image
+    read_only: true              # root filesystem tidak bisa ditulis
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+
+    # --------------------------------------------------------------- resource bounds
+    # Idle ~60-80 MB RSS; puncak dibatasi heap 128 MB + overhead V8/native.
+    mem_limit: 192m
+    memswap_limit: 256m
+    cpus: 0.5
+    stop_grace_period: 15s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  internal:
+    external: true
+    name: ${DOCKER_NETWORK:-hermes_default}

@@ -236,11 +236,67 @@ Parameter lengkap, kode error, dan contoh Node.js / PHP / Python ada di **`/docs
 # 🟢 VPS dengan PM2
 pm2 start server.js --name gopay-api && pm2 save
 
-# 🐳 Docker
-docker compose build
+# 🐳 Docker — image dari GHCR
+docker compose pull
 docker compose run --rm gopay-api node login.js   # login OTP sekali
 docker compose up -d
 ```
+
+### 🐳 Catatan Docker
+
+**Image.** `ghcr.io/gersur/gopay-api` — tag `main` (setiap push ke `main`), `latest`,
+`sha-xxxxxxx`, dan `vX.Y.Z` untuk rilis bertag. Package GHCR baru bersifat **private**:
+jadikan public di halaman Packages, atau `docker login ghcr.io` dengan token
+ber-`read:packages` di host tujuan. Pilih tag lain dengan `IMAGE_TAG=sha-abc1234`.
+
+**Jaringan.** Tidak ada `ports:` sama sekali — container tidak mendengarkan di LAN
+maupun tailnet. Satu-satunya jalan masuk adalah jaringan docker yang sama, default
+`hermes_default` (tempat Hermes berjalan):
+
+```bash
+curl http://gopay-api:3000/health          # dari container di jaringan itu
+```
+
+Ganti jaringan lewat `DOCKER_NETWORK=nama-jaringan` di `.env` (jaringan harus sudah
+ada). Kalau memang perlu diakses dari host, tambahkan sendiri `ports:` — dan taruh
+reverse proxy ber-TLS di depannya, karena API ini memakai API key polos di header.
+
+**Memori.** Idle sekitar 60–80 MB RSS. Yang paling berpengaruh adalah heap V8: container
+menjalankan `NODE_OPTIONS=--max-old-space-size=128 --max-semi-space-size=2`, jadi V8
+tidak menumbuhkan heap melebihi 128 MB walau proses berjalan lama. `mem_limit: 192m`
+memberi ruang untuk heap + overhead V8/native, dan `memswap_limit: 256m` mencegah
+container memakai swap berlebihan di host kecil.
+
+**Least privilege (sudah di-set di `docker-compose.yml`).**
+
+| Setting | Efek |
+|---|---|
+| `user: 1000:1000` | jalan sebagai user `node`, bukan root |
+| `read_only: true` | root filesystem tidak bisa ditulis |
+| `tmpfs /tmp` | satu-satunya area tulis sementara, `noexec,nosuid` |
+| `cap_drop: ALL` + `no-new-privileges` | tidak ada capability Linux sama sekali |
+| `pids_limit: 128` | membatasi fork bomb |
+| `mem_limit: 192m` / `cpus: 0.5` | batas sumber daya container |
+| `NODE_OPTIONS=--max-old-space-size=128` | heap V8 dibatasi, tidak tumbuh tanpa batas |
+| bind mount `./data` | hanya direktori sesi yang persisten |
+
+**Sesi.** `SESSION_FILE=/app/data/session.json` ada di `./data` (bind mount), jadi
+bertahan saat container dibuat ulang. Login OTP cukup sekali; setelah itu refresh token
+dipakai otomatis.
+
+Direktori itu **harus bisa ditulis uid 1000**, karena container jalan sebagai user
+`node` — kalau tidak, container gagal membuat file sesi:
+
+```bash
+mkdir -p data && sudo chown 1000:1000 data
+```
+
+Isinya token plaintext — jangan commit (`data/` sudah di-.gitignore dan .dockerignore)
+dan jangan ikutkan ke backup yang keluar dari host.
+
+**CI.** `.github/workflows/docker-publish.yml`: setiap push ke `main` menjalankan tes,
+lalu build **multi-arch (amd64 + arm64)** dan push ke GHCR; PR hanya build tanpa push;
+tag `v*` menghasilkan tag semver.
 
 > 💡 **cPanel**: pilih Node.js **18.x**, startup file `server.js`, lalu jalankan `bash scripts/setup.sh`.
 > 💡 **Pterodactyl**: login di lokal, upload semua file termasuk file sesi, startup command `node server.js`.
