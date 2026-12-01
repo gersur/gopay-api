@@ -74,8 +74,12 @@ async function listAll(options = {}) {
   return items;
 }
 
-const readAmount = (tx) =>
+/** Raw wire value, minor units (sen) as GoPay sends it. */
+const readRawAmount = (tx) =>
   parseInt(tx.gross_amount || tx.real_gross_amount || tx.amount?.value || tx.amount || 0, 10);
+
+/** Wire value converted to whole rupiah. */
+const readAmount = (tx) => Math.round(readRawAmount(tx) / config.amountScale);
 const readId = (tx) => tx.id || tx.order_id || tx.wallstreet_transaction_id;
 const readTime = (tx) => tx.transaction_time || tx.created_at || tx.settlement_time || null;
 
@@ -83,6 +87,9 @@ const readTime = (tx) => tx.transaction_time || tx.created_at || tx.settlement_t
 function toHistoryItem(tx) {
   return {
     amount: readAmount(tx),
+    // Kept so one live scrape can prove the scale: compare `amount` to the app,
+    // and if it is off by 100x set GOJEK_AMOUNT_SCALE=1 without code changes.
+    raw_amount: readRawAmount(tx),
     status: tx.transaction_status ? tx.transaction_status.toLowerCase() : 'success',
     time: readTime(tx),
     issuer: tx.qris_provider_aspi_issuer || DEFAULT_ISSUER,
@@ -103,4 +110,14 @@ function toPaymentResult(tx) {
   };
 }
 
-module.exports = { STATUS, list, listAll, readAmount, readId, readTime, toHistoryItem, toPaymentResult };
+module.exports = {
+  STATUS,
+  list,
+  listAll,
+  readAmount,
+  readRawAmount,
+  readId,
+  readTime,
+  toHistoryItem,
+  toPaymentResult,
+};

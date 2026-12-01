@@ -7,9 +7,10 @@ const transactions = require('../src/services/transaction.service');
 const journal = require('../src/services/journal.service');
 const history = require('../src/services/history.service');
 
+// `amount` is rupiah; the wire carries minor units (sen), so x100 here.
 const tx = (id, amount = 10000) => ({
   id,
-  gross_amount: amount,
+  gross_amount: amount * 100,
   transaction_status: 'SETTLEMENT',
   transaction_time: '2026-11-30T10:00:00.000Z',
 });

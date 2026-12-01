@@ -40,6 +40,12 @@ module.exports = Object.freeze({
 
   logs: { max: 100 },
 
+  // Analytics/payouts answer in minor units (sen): 10600000 = Rp 106.000.
+  // Four independent implementations divide by 100 (kavionn, merchantid,
+  // QrisMerchantID, paygateme) and a HAR capture agrees. Set to 1 if GoPay ever
+  // starts answering whole rupiah instead.
+  amountScale: Number(env('GOJEK_AMOUNT_SCALE', '100')),
+
   // Riwayat mutasi: batas halaman dan total item agar satu request tidak
   // menarik ribuan baris (dan agar akumulasi halaman selalu berhenti).
   history: {
