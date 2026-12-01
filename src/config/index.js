@@ -62,7 +62,12 @@ module.exports = Object.freeze({
 
   // Endpoint Gojek/GoBiz tidak resmi. Semua bisa di-override lewat .env bila berubah.
   gojek: {
-    authUrl: env('GOJEK_AUTH_URL', 'https://accounts.goto-products.com'),
+    // GoID auth lives on the GoBiz API host, not accounts.goto-products.com nor
+    // the portal host (QrisMerchantID 0.3.2 moved auth to the portal host and got
+    // `no Route matched with those values` — HTTP 404). api.gobiz.co.id is the
+    // host the working implementations use.
+    authUrl: env('GOJEK_AUTH_URL', 'https://api.gobiz.co.id'),
+    portalOrigin: env('GOJEK_PORTAL_ORIGIN', 'https://portal.gofoodmerchant.co.id'),
     clientId: env('GOJEK_CLIENT_ID', 'go-biz-web-new'),
     transactionsUrl: env(
       'GOJEK_TRANSACTIONS_URL',

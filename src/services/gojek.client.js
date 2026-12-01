@@ -3,13 +3,30 @@
 const axios = require('axios');
 const config = require('../config');
 
-const { authUrl, clientId, transactionsUrl, journalsUrl, userAgent, timeoutMs } = config.gojek;
+const { authUrl, clientId, transactionsUrl, journalsUrl, userAgent, timeoutMs, portalOrigin } =
+  config.gojek;
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
   Accept: 'application/json',
   'User-Agent': userAgent,
 };
+
+/**
+ * Headers the merchant portal sends with its GoID auth calls.
+ *
+ * A bare POST to /goid/login/request can be rejected by the API gateway
+ * ("no Route matched with those values") even on the correct host, so the
+ * browser-origin headers are part of the contract, not decoration.
+ */
+function buildAuthHeaders() {
+  return {
+    ...jsonHeaders,
+    Origin: portalOrigin,
+    Referer: `${portalOrigin}/`,
+    'authentication-type': 'go-id',
+  };
+}
 
 function buildHeaders(accessToken) {
   return {
@@ -24,7 +41,7 @@ async function requestOtp(localPhone) {
   const { data } = await axios.post(
     `${authUrl}/goid/login/request`,
     { client_id: clientId, country_code: '+62', phone_number: localPhone },
-    { headers: jsonHeaders, timeout: timeoutMs }
+    { headers: buildAuthHeaders(), timeout: timeoutMs }
   );
   const otpToken = data?.data?.otp_token || data?.otp_token;
   if (!otpToken) throw new Error('Respon permintaan OTP tidak berisi otp_token');
@@ -36,7 +53,7 @@ async function exchangeOtp(otpToken, otp) {
   const { data } = await axios.post(
     `${authUrl}/goid/token`,
     { client_id: clientId, grant_type: 'otp', data: { otp, otp_token: otpToken } },
-    { headers: jsonHeaders, timeout: timeoutMs }
+    { headers: buildAuthHeaders(), timeout: timeoutMs }
   );
   return data;
 }
@@ -45,7 +62,7 @@ async function refreshTokens(refreshToken) {
   const { data } = await axios.post(
     `${authUrl}/goid/token`,
     { client_id: clientId, grant_type: 'refresh_token', data: { refresh_token: refreshToken } },
-    { headers: jsonHeaders, timeout: timeoutMs }
+    { headers: buildAuthHeaders(), timeout: timeoutMs }
   );
   return data;
 }
@@ -70,4 +87,12 @@ function searchJournals(headers, body) {
   });
 }
 
-module.exports = { buildHeaders, requestOtp, exchangeOtp, refreshTokens, fetchTransactions, searchJournals };
+module.exports = {
+  buildHeaders,
+  buildAuthHeaders,
+  requestOtp,
+  exchangeOtp,
+  refreshTokens,
+  fetchTransactions,
+  searchJournals,
+};
