@@ -18,6 +18,14 @@ const {
   phoneModel,
 } = config.gojek;
 
+// Gojek ships a new dashboard build every few weeks, and /goid/token rejects
+// older ones with goid:error:unauthorized ("perbarui versi aplikasi Anda").
+// The portal publishes its current version in the HTML, so read it from there
+// instead of pinning a constant that quietly expires.
+let activeAppVersion = appVersion;
+
+const APP_VERSION_RE = /platform-v\d+\.\d+\.\d+-[0-9a-f]+/;
+
 const jsonHeaders = {
   'Content-Type': 'application/json',
   Accept: 'application/json',
@@ -51,7 +59,7 @@ function buildAuthHeaders() {
     // The gateway validates the client identity: without X-AppVersion and the
     // Gojek-* headers it answers 400 goid:error:missing_field even when the
     // JSON body is complete.
-    'X-AppVersion': appVersion,
+    'X-AppVersion': activeAppVersion,
     'X-PhoneMake': phoneMake,
     'X-PhoneModel': phoneModel,
     'X-Platform': 'Web',
@@ -74,42 +82,82 @@ function buildHeaders(accessToken) {
   };
 }
 
+/** Pull the current build id out of the portal HTML. */
+function extractPortalVersion(html) {
+  const match = String(html).match(APP_VERSION_RE);
+  return match ? match[0] : null;
+}
+
+async function fetchPortalVersion() {
+  const { data } = await axios.get(`${portalOrigin}/`, {
+    headers: { 'User-Agent': userAgent, Accept: 'text/html' },
+    responseType: 'text',
+    timeout: timeoutMs,
+  });
+  return extractPortalVersion(data);
+}
+
+/** True when GoPay rejected the call because our app version is out of date. */
+function isStaleAppVersion(err) {
+  const errors = err.response?.data?.errors;
+  return (
+    err.response?.status === 401 &&
+    Array.isArray(errors) &&
+    errors.some((e) => e && e.code === 'goid:error:unauthorized')
+  );
+}
+
+/**
+ * POST to a GoID endpoint, refreshing X-AppVersion once if Gojek says the
+ * client is out of date. The retry is immediate, so an OTP that is still valid
+ * survives the version bump.
+ */
+async function postAuth(path, body) {
+  const send = () =>
+    axios.post(`${authUrl}${path}`, body, { headers: buildAuthHeaders(), timeout: timeoutMs });
+
+  try {
+    return (await send()).data;
+  } catch (err) {
+    if (!isStaleAppVersion(err)) throw err;
+    const version = await fetchPortalVersion();
+    if (!version || version === activeAppVersion) throw err;
+    activeAppVersion = version;
+    console.info(`[auth] X-AppVersion diperbarui ke ${version}, mencoba ulang`);
+    return (await send()).data;
+  }
+}
+
 /** Minta kode OTP (SMS/WA) ke nomor merchant. Mengembalikan { otpToken }. */
 async function requestOtp(localPhone) {
-  const { data } = await axios.post(
-    `${authUrl}/goid/login/request`,
+  const data = await postAuth('/goid/login/request', {
     // Bare "62", not "+62"; and login_type is mandatory — without it the API
     // answers goid:error:missing_field.
-    {
-      client_id: clientId,
-      country_code: '62',
-      phone_number: localPhone,
-      login_type: 'otp',
-    },
-    { headers: buildAuthHeaders(), timeout: timeoutMs }
-  );
+    client_id: clientId,
+    country_code: '62',
+    phone_number: localPhone,
+    login_type: 'otp',
+  });
   const otpToken = data?.data?.otp_token || data?.otp_token;
   if (!otpToken) throw new Error('Respon permintaan OTP tidak berisi otp_token');
   return { otpToken };
 }
 
 /** Tukar kode OTP dengan access token + refresh token. */
-async function exchangeOtp(otpToken, otp) {
-  const { data } = await axios.post(
-    `${authUrl}/goid/token`,
-    { client_id: clientId, grant_type: 'otp', data: { otp, otp_token: otpToken } },
-    { headers: buildAuthHeaders(), timeout: timeoutMs }
-  );
-  return data;
+function exchangeOtp(otpToken, otp) {
+  return postAuth('/goid/token', {
+    client_id: clientId,
+    grant_type: 'otp',
+    data: { otp, otp_token: otpToken },
+  });
 }
 
-async function refreshTokens(refreshToken) {
-  const { data } = await axios.post(
-    `${authUrl}/goid/token`,
-    { client_id: clientId, grant_type: 'refresh_token', data: { refresh_token: refreshToken } },
-    { headers: buildAuthHeaders(), timeout: timeoutMs }
-  );
-  return data;
+function refreshTokens(refreshToken) {
+  return postAuth('/goid/token', {
+    client_id: clientId,
+    grant_type: 'refresh_token',
+    data: { refresh_token: refreshToken },
+  });
 }
 
 function fetchTransactions(headers, params) {
@@ -135,6 +183,7 @@ function searchJournals(headers, body) {
 module.exports = {
   buildHeaders,
   buildAuthHeaders,
+  extractPortalVersion,
   requestOtp,
   exchangeOtp,
   refreshTokens,

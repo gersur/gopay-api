@@ -77,7 +77,9 @@ module.exports = Object.freeze({
     // Client identity the portal's own requests carry. Missing these made
     // /goid/login/request answer HTTP 400.
     appId: env('GOJEK_APP_ID', 'go-biz-web-dashboard'),
-    appVersion: env('GOJEK_APP_VERSION', 'platform-v3.107.0-94ce5d57'),
+    // Seeded with the portal's current build; refreshed automatically when the
+    // token endpoint rejects it (see gojek.client.js).
+    appVersion: env('GOJEK_APP_VERSION', 'platform-v3.131.0-93e290ae'),
     phoneMake: env('GOJEK_PHONE_MAKE', 'Windows 10 64-bit'),
     phoneModel: env('GOJEK_PHONE_MODEL', 'Chrome 149.0.0.0 on Windows 10 64-bit'),
     clientId: env('GOJEK_CLIENT_ID', 'go-biz-web-new'),
