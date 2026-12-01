@@ -3,33 +3,28 @@
 const crypto = require('crypto');
 const axios = require('axios');
 const config = require('../config');
+const portal = require('./portal.service');
+const logger = require('../utils/logger');
 
 const {
   authUrl,
-  clientId,
   transactionsUrl,
   journalsUrl,
   userAgent,
   timeoutMs,
   portalOrigin,
   appId,
-  appVersion,
-  phoneMake,
-  phoneModel,
 } = config.gojek;
-
-// Gojek ships a new dashboard build every few weeks, and /goid/token rejects
-// older ones with goid:error:unauthorized ("perbarui versi aplikasi Anda").
-// The portal publishes its current version in the HTML, so read it from there
-// instead of pinning a constant that quietly expires.
-let activeAppVersion = appVersion;
 
 // Device identity. The OTP token is bound to the device that requested it, so
 // the exchange must present the same x-uniqueid — a fresh one per call reads as
 // "unknown device" and GoID answers 401 goid:error:unauthorized.
 const deviceUniqueId = crypto.randomUUID();
 
-const APP_VERSION_RE = /platform-v\d+\.\d+\.\d+-[0-9a-f]+/;
+// Fingerprint: X-PhoneModel follows the UA, and sec-ch-ua is only present for
+// Chromium clients. A Firefox UA that also advertises sec-ch-ua is a mismatch
+// no real browser produces.
+const { phoneMake, phoneModel, chromium: chromiumClient } = portal.fingerprint();
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
@@ -64,13 +59,20 @@ function buildAuthHeaders() {
     // The gateway validates the client identity: without X-AppVersion and the
     // Gojek-* headers it answers 400 goid:error:missing_field even when the
     // JSON body is complete.
-    'X-AppVersion': activeAppVersion,
+    'X-AppVersion': portal.effective().appVersion,
     'X-PhoneMake': phoneMake,
+    // Derived from the UA, so the two can never disagree.
     'X-PhoneModel': phoneModel,
     'X-Platform': 'Web',
-    // Matches the captured portal session (Firefox: no sec-ch-ua headers).
     'X-User-Locale': 'en-US',
     'X-User-Type': 'merchant',
+    ...(chromiumClient
+      ? {
+          'sec-ch-ua': '"Chromium";v="149", "Not)A;Brand";v="24"',
+          'sec-ch-ua-mobile': '?0',
+          'sec-ch-ua-platform': '"Windows"',
+        }
+      : {}),
     'x-DeviceOS': 'Web',
     'x-appId': appId,
     'x-uniqueid': deviceUniqueId,
@@ -83,21 +85,6 @@ function buildHeaders(accessToken) {
     Authorization: `Bearer ${accessToken}`,
     'x-user-locale': 'id',
   };
-}
-
-/** Pull the current build id out of the portal HTML. */
-function extractPortalVersion(html) {
-  const match = String(html).match(APP_VERSION_RE);
-  return match ? match[0] : null;
-}
-
-async function fetchPortalVersion() {
-  const { data } = await axios.get(`${portalOrigin}/`, {
-    headers: { 'User-Agent': userAgent, Accept: 'text/html' },
-    responseType: 'text',
-    timeout: timeoutMs,
-  });
-  return extractPortalVersion(data);
 }
 
 /** True when GoPay rejected the call because our app version is out of date. */
@@ -123,10 +110,11 @@ async function postAuth(path, body) {
     return (await send()).data;
   } catch (err) {
     if (!isStaleAppVersion(err)) throw err;
-    const version = await fetchPortalVersion();
-    if (!version || version === activeAppVersion) throw err;
-    activeAppVersion = version;
-    console.info(`[auth] X-AppVersion diperbarui ke ${version}, mencoba ulang`);
+    const before = portal.effective().appVersion;
+    await portal.discover({ force: true });
+    const after = portal.effective().appVersion;
+    if (!after || after === before) throw err;
+    logger.info(`X-AppVersion ${before} ditolak GoPay; mencoba ulang dengan ${after}`);
     return (await send()).data;
   }
 }
@@ -136,7 +124,7 @@ async function requestOtp(localPhone) {
   // Exactly the three fields the portal sends (HAR): no login_type. Adding one
   // changed nothing server-side and diverged from the real client.
   const data = await postAuth('/goid/login/request', {
-    client_id: clientId,
+    client_id: portal.effective().clientId,
     country_code: '62',
     phone_number: localPhone,
   });
@@ -148,7 +136,7 @@ async function requestOtp(localPhone) {
 /** Tukar kode OTP dengan access token + refresh token. */
 function exchangeOtp(otpToken, otp) {
   return postAuth('/goid/token', {
-    client_id: clientId,
+    client_id: portal.effective().clientId,
     grant_type: 'otp',
     data: { otp, otp_token: otpToken },
   });
@@ -156,7 +144,7 @@ function exchangeOtp(otpToken, otp) {
 
 function refreshTokens(refreshToken) {
   return postAuth('/goid/token', {
-    client_id: clientId,
+    client_id: portal.effective().clientId,
     grant_type: 'refresh_token',
     data: { refresh_token: refreshToken },
   });
@@ -185,7 +173,6 @@ function searchJournals(headers, body) {
 module.exports = {
   buildHeaders,
   buildAuthHeaders,
-  extractPortalVersion,
   requestOtp,
   exchangeOtp,
   refreshTokens,

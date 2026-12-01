@@ -5,6 +5,8 @@ const { requireApiKey } = require('../middleware/api-key');
 const { asyncHandler } = require('../middleware/async-handler');
 const session = require('../services/session.service');
 const transactions = require('../services/transaction.service');
+const portal = require('../services/portal.service');
+const config = require('../config');
 const logger = require('../utils/logger');
 
 const router = Router();
@@ -32,6 +34,56 @@ router.get(
     } catch (err) {
       invalid(err.message);
     }
+  })
+);
+
+/**
+ * Apa yang dipakai service sekarang vs apa yang dikatakan portal. Dipakai untuk
+ * melihat drift (versi build, client id, host) sebelum sempat jadi kegagalan.
+ */
+router.get(
+  '/diagnostics',
+  requireApiKey,
+  asyncHandler(async (_req, res) => {
+    const discovered = portal.snapshot();
+    const effective = portal.effective();
+
+    res.json({
+      success: true,
+      data: {
+        portal: {
+          enabled: config.portal.enabled,
+          url: config.portal.url,
+          source: discovered.source,
+          fetchedAt: discovered.fetchedAt ? new Date(discovered.fetchedAt).toISOString() : null,
+          stale: discovered.stale,
+          ttlMs: discovered.ttlMs,
+          error: discovered.error,
+          appVersion: discovered.appVersion,
+          clientId: discovered.clientId,
+          gobizHost: discovered.gobizHost,
+          gojekHost: discovered.gojekHost,
+        },
+        effective: {
+          appVersion: effective.appVersion,
+          clientId: effective.clientId,
+        },
+        configured: {
+          appVersion: config.gojek.appVersion,
+          clientId: config.gojek.clientId,
+          authUrl: config.gojek.authUrl,
+          transactionsUrl: config.gojek.transactionsUrl,
+        },
+        // true = portal menyebut nilai lain dari yang kita pakai.
+        drift: {
+          appVersion: Boolean(discovered.appVersion && discovered.appVersion !== config.gojek.appVersion),
+          clientId: Boolean(discovered.clientId && discovered.clientId !== config.gojek.clientId),
+        },
+        fingerprint: portal.fingerprint(),
+        session: session.snapshot(),
+        amountScale: config.amountScale,
+      },
+    });
   })
 );
 

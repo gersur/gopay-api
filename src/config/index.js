@@ -66,6 +66,14 @@ module.exports = Object.freeze({
     expiryMarginMs: 5 * MINUTE,
   },
 
+  // Dashboard portal: sumber nilai yang berubah sendiri (versi build, client id,
+  // host API). Dibaca ulang tiap `ttlMs` dan saat API menolak versi kita.
+  portal: {
+    url: env('GOJEK_PORTAL_URL', 'https://portal.gofoodmerchant.co.id'),
+    ttlMs: Number(env('GOJEK_PORTAL_TTL_MS', String(6 * HOUR))),
+    enabled: env('GOJEK_PORTAL_DISCOVERY', 'true') !== 'false',
+  },
+
   // Endpoint Gojek/GoBiz tidak resmi. Semua bisa di-override lewat .env bila berubah.
   gojek: {
     // GoID auth lives on the GoBiz API host, not accounts.goto-products.com nor
@@ -81,7 +89,10 @@ module.exports = Object.freeze({
     // token endpoint rejects it (see gojek.client.js).
     appVersion: env('GOJEK_APP_VERSION', 'platform-v3.131.0-93e290ae'),
     phoneMake: env('GOJEK_PHONE_MAKE', 'Windows 10 64-bit'),
-    phoneModel: env('GOJEK_PHONE_MODEL', 'Firefox 161.0 on Windows 10 64-bit'),
+    // Diturunkan dari User-Agent supaya keduanya tidak pernah bertentangan;
+    // GOJEK_PHONE_MODEL hanya dipakai kalau memang diisi manual.
+    phoneModel: env('GOJEK_PHONE_MODEL', ''),
+    phoneModelExplicit: Boolean(env('GOJEK_PHONE_MODEL')),
     clientId: env('GOJEK_CLIENT_ID', 'go-biz-web-new'),
     transactionsUrl: env(
       'GOJEK_TRANSACTIONS_URL',

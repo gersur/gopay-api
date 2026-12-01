@@ -20,6 +20,10 @@ session.startAutoRefresh();
 const server = app.listen(config.port, () => {
   logger.system(`${config.brand.name} GoPay API berjalan di port ${config.port}`);
   warnAboutConfig();
+  // Baca versi build/client id dari portal di latar belakang: kalau Gojek baru
+  // merilis, request pertama sudah memakai nilai yang benar, dan kalau portal
+  // tidak bisa diakses, layanan tetap jalan dengan nilai dari config.
+  portal.discover().catch(() => {});
 });
 
 const shutdown = (signal) => {

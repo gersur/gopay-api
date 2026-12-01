@@ -117,4 +117,15 @@ module.exports = {
   withHeaders,
   startAutoRefresh,
   hasSession: () => Boolean(load()?.access_token),
+  // Untuk /diagnostics: status sesi tanpa membocorkan token.
+  snapshot: () => {
+    const current = load();
+    if (!current?.access_token) return { present: false };
+    return {
+      present: true,
+      expiresAt: current.expires_at ? new Date(current.expires_at).toISOString() : null,
+      needsRefresh: isExpired(current),
+      hasRefreshToken: Boolean(current.refresh_token),
+    };
+  },
 };
