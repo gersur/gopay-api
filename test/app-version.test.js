@@ -27,7 +27,11 @@ test('the build tag is found even without $_ENV', () => {
 
 test('a page without either signal yields nulls, never throws', () => {
   const found = portal.parseBootstrap('<html><body>maintenance</body></html>');
-  assert.deepStrictEqual(found, {
+  assert.strictEqual(found.appVersion, null);
+  assert.strictEqual(found.clientId, null);
+  assert.strictEqual(found.gobizHost, null);
+  assert.strictEqual(found.gojekHost, null);
+  assert.deepStrictEqual(found.sources, {
     appVersion: null,
     clientId: null,
     gobizHost: null,

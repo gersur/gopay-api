@@ -87,6 +87,26 @@ function buildHeaders(accessToken) {
   };
 }
 
+/**
+ * Host pindah (mis. api.gobiz.co.id -> host lain) biasanya muncul sebagai error
+ * jaringan, bukan 4xx. Hanya untuk error seperti itu kita mencoba host hasil
+ * discovery — bukan pada penolakan 4xx, yang berarti masalahnya bukan alamat.
+ */
+const NETWORK_ERRORS = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET']);
+const isNetworkError = (err) => !err.response && NETWORK_ERRORS.has(err.code);
+
+async function withHostFailover(url, send, discoveredHost) {
+  try {
+    return await send(url);
+  } catch (err) {
+    if (!isNetworkError(err)) throw err;
+    const alt = portal.failoverUrl(url, discoveredHost);
+    if (!alt) throw err;
+    logger.warn(`Host ${new URL(url).host} tidak terjangkau (${err.code}); mencoba ${new URL(alt).host}`);
+    return send(alt);
+  }
+}
+
 /** True when GoPay rejected the call because our app version is out of date. */
 function isStaleAppVersion(err) {
   const errors = err.response?.data?.errors;
@@ -103,12 +123,16 @@ function isStaleAppVersion(err) {
  * survives the version bump.
  */
 async function postAuth(path, body) {
-  const send = () =>
-    axios.post(`${authUrl}${path}`, body, { headers: buildAuthHeaders(), timeout: timeoutMs });
+  const base = `${authUrl}${path}`;
+  const send = (target = base) =>
+    axios.post(target, body, { headers: buildAuthHeaders(), timeout: timeoutMs });
 
   try {
     return (await send()).data;
   } catch (err) {
+    if (isNetworkError(err)) {
+      return (await withHostFailover(base, send, portal.effective().gobizHost)).data;
+    }
     if (!isStaleAppVersion(err)) throw err;
     const before = portal.effective().appVersion;
     await portal.discover({ force: true });
@@ -151,7 +175,11 @@ function refreshTokens(refreshToken) {
 }
 
 function fetchTransactions(headers, params) {
-  return axios.get(transactionsUrl, { headers, params, timeout: timeoutMs });
+  return withHostFailover(
+    transactionsUrl,
+    (url) => axios.get(url, { headers, params, timeout: timeoutMs }),
+    portal.effective().gojekHost
+  );
 }
 
 /**
@@ -159,15 +187,18 @@ function fetchTransactions(headers, params) {
  * header dan bentuk body sendiri (bukan query string seperti analytics).
  */
 function searchJournals(headers, body) {
-  return axios.post(journalsUrl, body, {
-    headers: {
-      ...headers,
-      Accept: 'application/json, text/plain, */*, application/vnd.journal.v1+json',
-      'authentication-type': 'go-id',
-      'Content-Type': 'application/json',
-    },
-    timeout: timeoutMs,
-  });
+  const send = (url) =>
+    axios.post(url, body, {
+      headers: {
+        ...headers,
+        Accept: 'application/json, text/plain, */*, application/vnd.journal.v1+json',
+        'authentication-type': 'go-id',
+        'Content-Type': 'application/json',
+      },
+      timeout: timeoutMs,
+    });
+
+  return withHostFailover(journalsUrl, send, portal.effective().gobizHost);
 }
 
 module.exports = {

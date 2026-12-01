@@ -10,9 +10,10 @@ const MAX_PAGE_SIZE = 100;
 
 function fromUnixSeconds(value, fallback) {
   if (value === undefined || value === '') return fallback;
-  const seconds = Number(value);
-  if (!Number.isFinite(seconds)) throw badRequest('startTime/endTime harus berupa unix timestamp (detik)');
-  return new Date(seconds * 1000);
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw badRequest('startTime/endTime harus berupa unix timestamp (detik)');
+  // Toleran terhadap pemanggil yang mengirim milidetik: 13 digit = ms.
+  return new Date(number > 1e11 ? number : number * 1000);
 }
 
 /** Sesi mati tidak perlu dicoba ke sumber lain: keduanya memakai token yang sama. */
@@ -29,8 +30,10 @@ const isAuthError = (err) => err?.code === 'SESSION_MISSING' || err?.response?.s
 async function load({ startTime, endTime, pageSize, merchantId } = {}) {
   const now = new Date();
   const size = Math.min(Math.max(parseInt(pageSize, 10) || config.history.pageSize, 1), MAX_PAGE_SIZE);
-  const from = fromUnixSeconds(startTime, new Date(now.getTime() - 3 * DAY_MS));
-  const to = fromUnixSeconds(endTime, now);
+  let from = fromUnixSeconds(startTime, new Date(now.getTime() - 3 * DAY_MS));
+  let to = fromUnixSeconds(endTime, now);
+  // Rentang terbalik bukan alasan menggagalkan permintaan; tukar saja.
+  if (from > to) [from, to] = [to, from];
 
   let items = [];
   let source = 'analytics';
@@ -76,4 +79,4 @@ const startOfMonthUnix = () => {
   return Math.floor(new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000);
 };
 
-module.exports = { load, startOfMonthUnix, MAX_PAGE_SIZE };
+module.exports = { load, startOfMonthUnix, fromUnixSeconds, MAX_PAGE_SIZE };

@@ -59,6 +59,12 @@ router.get(
           stale: discovered.stale,
           ttlMs: discovered.ttlMs,
           error: discovered.error,
+          // Berapa kali berturut-turut portal tidak memuat konfigurasi yang dikenali.
+          misses: discovered.misses,
+          // true = portal tidak lagi memberi nilai yang kita kenal; config yang dipakai.
+          degraded: discovered.misses > 0,
+          // Kunci asal tiap nilai: kalau Gojek mengganti nama variabel, terlihat di sini.
+          sources: discovered.sources,
           appVersion: discovered.appVersion,
           clientId: discovered.clientId,
           gobizHost: discovered.gobizHost,
@@ -80,6 +86,13 @@ router.get(
           clientId: Boolean(discovered.clientId && discovered.clientId !== config.gojek.clientId),
         },
         fingerprint: portal.fingerprint(),
+        hosts: {
+          auth: config.gojek.authUrl,
+          transactions: config.gojek.transactionsUrl,
+          // Host hasil discovery hanya dipakai bila host di config tidak terjangkau.
+          discoveredGobiz: discovered.gobizHost,
+          discoveredGojek: discovered.gojekHost,
+        },
         session: session.snapshot(),
         amountScale: config.amountScale,
       },

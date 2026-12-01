@@ -8,8 +8,10 @@
  *   var $_ENV = {"REACT_APP_GOID_CLIENT_ID":"go-biz-web-new",
  *                "REACT_APP_DOCKER_IMAGE_TAG":"platform-v3.131.0-93e290ae", ...}
  *
- * Kalau portal tidak bisa dibaca, client tetap jalan dengan nilai default dari
- * config — discovery tidak boleh membuat layanan mati.
+ * Gojek mengganti nama kunci dari waktu ke waktu, jadi pencariannya berbasis pola
+ * (lihat SPECS) bukan nama persis, dan setiap nilai divalidasi bentuknya. Kalau
+ * portal tidak bisa dibaca atau tidak ada yang cocok, client tetap jalan dengan
+ * nilai dari config - discovery tidak boleh membuat layanan mati.
  */
 
 const axios = require('axios');
@@ -18,22 +20,64 @@ const logger = require('../utils/logger');
 
 const UNKNOWN = Object.freeze({ appVersion: null, clientId: null, gobizHost: null, gojekHost: null });
 
+const VERSION_RE = /^platform-v\d+\.\d+\.\d+-[0-9a-f]+$/;
+const VERSION_ANYWHERE_RE = /platform-v\d+\.\d+\.\d+-[0-9a-f]+/;
+const CLIENT_ID_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/i;
+
+// Host hanya diterima dari domain Gojek sendiri. Ini yang mencegah nilai aneh
+// (localhost, host pihak ketiga) diam-diam mengalihkan kredensial kita.
+const ALLOWED_HOSTS = [
+  /(^|\.)gobiz\.co\.id$/,
+  /(^|\.)gojekapi\.com$/,
+  /(^|\.)gofoodmerchant\.co\.id$/,
+  /(^|\.)gojek\.com$/,
+];
+
+function isAllowedHost(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+    return ALLOWED_HOSTS.some((re) => re.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cara mencari tiap nilai: `keys` adalah pola nama kunci, urut prioritas.
+ * Kunci baru dengan nama berbeda tetap ketemu selama masih mengandung polanya.
+ */
+const SPECS = {
+  appVersion: {
+    valid: (v) => VERSION_RE.test(v),
+    keys: [/DOCKER_IMAGE_TAG/i, /APP_VERSION/i, /APP_BUILD/i, /BUILD_VERSION/i, /^REACT_APP_VERSION$/i],
+  },
+  clientId: {
+    valid: (v) => CLIENT_ID_RE.test(v) && v !== 'undefined' && v !== 'null',
+    keys: [/GOID_CLIENT_ID/i, /GOPAY_CLIENT_ID/i, /CLIENT_ID/i],
+  },
+  gobizHost: {
+    valid: isAllowedHost,
+    keys: [/GOBIZ_API_HOST/i, /^REACT_APP_API_HOST$/i, /MARS_API_HOST/i, /GOBIZ_HOST/i],
+    domain: /gobiz\.co\.id$/i,
+  },
+  gojekHost: {
+    valid: isAllowedHost,
+    keys: [/GOFOOD_HOST/i, /GOJEK_API_HOST/i, /GOJEKAPI_HOST/i],
+    domain: /gojekapi\.com$/i,
+  },
+};
+
 let state = {
   ...UNKNOWN,
+  sources: {},
   fetchedAt: 0,
   error: null,
   source: null,
+  misses: 0,
 };
 
 let inflight = null;
-
-const VERSION_RE = /platform-v\d+\.\d+\.\d+-[0-9a-f]+/;
-
-/** Cadangan bila blok $_ENV tidak ada: tag build muncul di HTML/meta. */
-const extractVersionTag = (html) => {
-  const match = String(html || '').match(VERSION_RE);
-  return match ? match[0] : null;
-};
 
 /** Ambil objek JSON seimbang mulai dari '{' pertama setelah `marker`. */
 function sliceObject(html, marker) {
@@ -66,39 +110,61 @@ function sliceObject(html, marker) {
   return null;
 }
 
-/**
- * Parse `$_ENV` dari HTML portal. Murni (tanpa network) supaya bisa dites.
- * @returns {{appVersion: string|null, clientId: string|null, gobizHost: string|null, gojekHost: string|null}}
- */
-function parseBootstrap(html) {
-  const raw = sliceObject(String(html || ''), '_ENV');
-  // Tanpa blok $_ENV pun tag build masih bisa ditemukan di HTML/meta.
-  if (!raw) return { ...UNKNOWN, appVersion: extractVersionTag(html) };
+/** Cari nilai untuk satu spec: kunci yang cocok pola, urut prioritas, divalidasi. */
+function resolveValue(env, spec, html) {
+  const keys = Object.keys(env);
 
-  let env;
-  try {
-    env = JSON.parse(raw);
-  } catch {
-    return { ...UNKNOWN };
+  for (const pattern of spec.keys) {
+    const key = keys.find((k) => pattern.test(k));
+    if (!key) continue;
+    const value = env[key];
+    if (typeof value === 'string' && spec.valid(value.trim())) {
+      return { value: value.trim(), key };
+    }
   }
 
-  const pick = (...keys) => {
-    for (const key of keys) {
-      const value = env[key];
-      if (typeof value === 'string' && value.trim()) return value.trim();
+  // Kunci yang namanya tidak dikenal polanya, tapi nilainya jelas domain kita.
+  if (spec.domain) {
+    const key = keys.find(
+      (k) => /_HOST$/i.test(k) && typeof env[k] === 'string' && spec.domain.test(env[k])
+    );
+    if (key && spec.valid(env[key].trim())) return { value: env[key].trim(), key };
+  }
+
+  // Versi bisa muncul di HTML walau kuncinya tidak ada atau sudah berganti nama.
+  if (spec === SPECS.appVersion && html) {
+    const found = String(html).match(VERSION_ANYWHERE_RE);
+    if (found) return { value: found[0], key: '(html)' };
+  }
+
+  return { value: null, key: null };
+}
+
+/**
+ * Parse `$_ENV` dari HTML portal. Murni (tanpa network) supaya bisa dites.
+ * `sources` mencatat kunci mana yang dipakai, jadi penggantian nama variabel
+ * oleh Gojek terlihat di /diagnostics sebelum jadi masalah.
+ */
+function parseBootstrap(html) {
+  const text = String(html || '');
+  const raw = sliceObject(text, '_ENV');
+
+  let env = {};
+  if (raw) {
+    try {
+      env = JSON.parse(raw);
+    } catch {
+      env = {};
     }
-    return null;
-  };
+  }
 
-  const tagged = pick('REACT_APP_DOCKER_IMAGE_TAG', 'REACT_APP_APP_VERSION');
-
-  return {
-    // Tag image dashboard = nilai X-AppVersion yang diminta API.
-    appVersion: tagged || extractVersionTag(html),
-    clientId: pick('REACT_APP_GOID_CLIENT_ID', 'REACT_APP_CLIENT_ID'),
-    gobizHost: pick('REACT_APP_GOBIZ_API_HOST', 'REACT_APP_API_HOST', 'REACT_APP_MARS_API_HOST'),
-    gojekHost: pick('REACT_APP_GOFOOD_HOST', 'REACT_APP_GOJEK_API_HOST'),
-  };
+  const result = { ...UNKNOWN, sources: {} };
+  for (const [field, spec] of Object.entries(SPECS)) {
+    const { value, key } = resolveValue(env, spec, text);
+    result[field] = value;
+    result.sources[field] = key;
+  }
+  return result;
 }
 
 /**
@@ -161,7 +227,7 @@ async function fetchBootstrap() {
 /**
  * Baca konfigurasi portal (di-cache selama `config.portal.ttlMs`, satu request
  * untuk pemanggil bersamaan). Gagal baca tidak melempar error: nilai lama tetap
- * dipakai, `error` dicatat supaya kelihatan di /diagnostics.
+ * dipakai, `error` dan `misses` dicatat supaya kelihatan di /diagnostics.
  */
 function discover({ force = false } = {}) {
   if (!config.portal.enabled) return Promise.resolve(state);
@@ -171,28 +237,34 @@ function discover({ force = false } = {}) {
   inflight = (async () => {
     try {
       const found = await fetchBootstrap();
-      const changed =
-        (found.appVersion && found.appVersion !== state.appVersion) ||
-        (found.clientId && found.clientId !== state.clientId) ||
-        (found.gobizHost && found.gobizHost !== state.gobizHost) ||
-        (found.gojekHost && found.gojekHost !== state.gojekHost);
+      const previous = { ...state };
+
+      const applied = Object.fromEntries(
+        Object.entries(found).filter(([field, value]) => value !== null && field !== 'sources')
+      );
+      const nothingFound = Object.keys(applied).length === 0;
 
       state = {
         ...state,
-        ...Object.fromEntries(Object.entries(found).filter(([, v]) => v)),
+        ...applied,
+        sources: { ...state.sources, ...found.sources },
         fetchedAt: Date.now(),
-        error: null,
+        error: nothingFound ? 'portal tidak memuat konfigurasi yang dikenali' : null,
         source: 'portal',
+        misses: nothingFound ? state.misses + 1 : 0,
       };
 
-      if (changed) {
-        logger.info(
-          `Portal discovery: appVersion=${state.appVersion} clientId=${state.clientId} ` +
-            `gobizHost=${state.gobizHost} gojekHost=${state.gojekHost}`
-        );
+      const changed = ['appVersion', 'clientId', 'gobizHost', 'gojekHost'].filter(
+        (field) => applied[field] && applied[field] !== previous[field]
+      );
+      if (changed.length > 0) {
+        logger.info(`Portal discovery: ${changed.map((f) => `${f}=${state[f]}`).join(' ')}`);
+      }
+      if (nothingFound) {
+        logger.warn('Portal discovery tidak menemukan konfigurasi; memakai nilai dari config');
       }
     } catch (err) {
-      state = { ...state, error: err.message };
+      state = { ...state, error: err.message, misses: state.misses + 1 };
       logger.warn(`Portal discovery gagal: ${err.message}`);
     } finally {
       inflight = null;
@@ -216,6 +288,27 @@ function effective() {
   };
 }
 
+/** Akar URL dari sebuah URL penuh (dipakai saat host pindah). */
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * URL alternatif bila host di config mati: pakai host hasil discovery, tetapi
+ * hanya kalau hostnya berbeda dan masih di domain resmi Gojek.
+ */
+function failoverUrl(currentUrl, discoveredHost) {
+  const currentOrigin = originOf(currentUrl);
+  if (!currentOrigin || !discoveredHost || !isAllowedHost(discoveredHost)) return null;
+  const nextOrigin = originOf(discoveredHost);
+  if (!nextOrigin || nextOrigin === currentOrigin) return null;
+  return currentUrl.replace(currentOrigin, nextOrigin);
+}
+
 module.exports = {
   discover,
   snapshot,
@@ -224,4 +317,6 @@ module.exports = {
   parseBootstrap,
   derivePhoneModel,
   isChromium,
+  isAllowedHost,
+  failoverUrl,
 };

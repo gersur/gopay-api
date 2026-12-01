@@ -8,17 +8,46 @@ const { AppError } = require('../utils/errors');
 
 let refreshInFlight = null;
 
+/** Toleran terhadap file lama: expires_at dalam detik dikonversi ke milidetik. */
+function normalize(session) {
+  if (!session || typeof session !== 'object') return null;
+  if (session.expires_at && session.expires_at < 1e12) session.expires_at *= 1000;
+  return session;
+}
+
 function load() {
+  let raw;
   try {
-    return JSON.parse(fs.readFileSync(config.sessionFile, 'utf8'));
+    raw = fs.readFileSync(config.sessionFile, 'utf8');
   } catch (err) {
     if (err.code !== 'ENOENT') logger.error(`Gagal membaca file sesi: ${err.message}`);
     return null;
   }
+
+  try {
+    return normalize(JSON.parse(raw));
+  } catch (err) {
+    // File rusak (mis. container dimatikan saat menulis). Sisihkan supaya tidak
+    // dibaca berulang, dan biarkan layanan melaporkan sesi belum ada.
+    const quarantine = `${config.sessionFile}.corrupt-${Date.now()}`;
+    try {
+      fs.renameSync(config.sessionFile, quarantine);
+      logger.error(`File sesi rusak (${err.message}); dipindahkan ke ${quarantine}`);
+    } catch {
+      logger.error(`File sesi rusak dan tidak bisa dipindahkan: ${err.message}`);
+    }
+    return null;
+  }
 }
 
+/**
+ * Tulis lewat file sementara lalu rename: rename atomik di filesystem yang sama,
+ * jadi file sesi tidak pernah setengah tertulis walau proses mati mendadak.
+ */
 function save(session) {
-  fs.writeFileSync(config.sessionFile, JSON.stringify(session, null, 2), { mode: 0o600 });
+  const tmp = `${config.sessionFile}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(session, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, config.sessionFile);
 }
 
 function fromTokenResponse(tokens, previous = null) {
