@@ -40,6 +40,16 @@ test('auth headers carry the browser origin the gateway expects', () => {
   assert.strictEqual(headers['Gojek-Timezone'], 'Asia/Jakarta');
 });
 
+test('the device id is stable across calls', () => {
+  // The OTP token is bound to the device that requested it; a fresh uuid on the
+  // exchange call makes GoID answer 401 goid:error:unauthorized.
+  const first = gojek.buildAuthHeaders();
+  const second = gojek.buildAuthHeaders();
+
+  assert.strictEqual(first['x-uniqueid'], second['x-uniqueid']);
+  assert.match(first['x-uniqueid'], /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+});
+
 test('auth host and portal origin can be overridden from the environment', () => {
   const script = "const c=require('./src/config');process.stdout.write(JSON.stringify({a:c.gojek.authUrl,p:c.gojek.portalOrigin}));";
   const raw = execFileSync(process.execPath, ['-e', script], {

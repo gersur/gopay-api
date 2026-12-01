@@ -24,6 +24,11 @@ const {
 // instead of pinning a constant that quietly expires.
 let activeAppVersion = appVersion;
 
+// Device identity. The OTP token is bound to the device that requested it, so
+// the exchange must present the same x-uniqueid — a fresh one per call reads as
+// "unknown device" and GoID answers 401 goid:error:unauthorized.
+const deviceUniqueId = crypto.randomUUID();
+
 const APP_VERSION_RE = /platform-v\d+\.\d+\.\d+-[0-9a-f]+/;
 
 const jsonHeaders = {
@@ -70,7 +75,7 @@ function buildAuthHeaders() {
     'sec-ch-ua-platform': '"Windows"',
     'x-DeviceOS': 'Web',
     'x-appId': appId,
-    'x-uniqueid': crypto.randomUUID(),
+    'x-uniqueid': deviceUniqueId,
   };
 }
 
