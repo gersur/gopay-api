@@ -34,7 +34,9 @@ async function main() {
     }
   } catch (err) {
     const detail = err.response ? ` (HTTP ${err.response.status})` : '';
-    console.error(`\nLogin gagal: ${err.message}${detail}`);
+    // Surface the API's own error text: "400 Bad Request" alone hides the reason.
+    const body = err.response?.data ? ` ${JSON.stringify(err.response.data).slice(0, 600)}` : '';
+    console.error(`\nLogin gagal: ${err.message}${detail}${body}`);
     process.exitCode = 1;
   } finally {
     rl.close();

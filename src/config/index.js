@@ -74,6 +74,12 @@ module.exports = Object.freeze({
     // host the working implementations use.
     authUrl: env('GOJEK_AUTH_URL', 'https://api.gobiz.co.id'),
     portalOrigin: env('GOJEK_PORTAL_ORIGIN', 'https://portal.gofoodmerchant.co.id'),
+    // Client identity the portal's own requests carry. Missing these made
+    // /goid/login/request answer HTTP 400.
+    appId: env('GOJEK_APP_ID', 'go-biz-web-dashboard'),
+    appVersion: env('GOJEK_APP_VERSION', 'platform-v3.107.0-94ce5d57'),
+    phoneMake: env('GOJEK_PHONE_MAKE', 'Windows 10 64-bit'),
+    phoneModel: env('GOJEK_PHONE_MODEL', 'Chrome 149.0.0.0 on Windows 10 64-bit'),
     clientId: env('GOJEK_CLIENT_ID', 'go-biz-web-new'),
     transactionsUrl: env(
       'GOJEK_TRANSACTIONS_URL',
@@ -82,7 +88,7 @@ module.exports = Object.freeze({
     journalsUrl: env('GOJEK_JOURNALS_URL', 'https://api.gobiz.co.id/journals/search'),
     userAgent: env(
       'GOJEK_USER_AGENT',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
     ),
     timeoutMs: 10 * 1000,
   },

@@ -1,10 +1,22 @@
 'use strict';
 
+const crypto = require('crypto');
 const axios = require('axios');
 const config = require('../config');
 
-const { authUrl, clientId, transactionsUrl, journalsUrl, userAgent, timeoutMs, portalOrigin } =
-  config.gojek;
+const {
+  authUrl,
+  clientId,
+  transactionsUrl,
+  journalsUrl,
+  userAgent,
+  timeoutMs,
+  portalOrigin,
+  appId,
+  appVersion,
+  phoneMake,
+  phoneModel,
+} = config.gojek;
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
@@ -21,10 +33,36 @@ const jsonHeaders = {
  */
 function buildAuthHeaders() {
   return {
-    ...jsonHeaders,
+    Accept: 'application/json, text/plain, */*',
+    'Accept-Language': 'id',
+    'Authentication-Type': 'go-id',
+    // The header must be present; the login call itself carries no token.
+    Authorization: 'Bearer',
+    Connection: 'keep-alive',
+    'Content-Type': 'application/json',
+    'Gojek-Country-Code': 'ID',
+    'Gojek-Timezone': 'Asia/Jakarta',
     Origin: portalOrigin,
     Referer: `${portalOrigin}/`,
-    'authentication-type': 'go-id',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    'User-Agent': userAgent,
+    // The gateway validates the client identity: without X-AppVersion and the
+    // Gojek-* headers it answers 400 goid:error:missing_field even when the
+    // JSON body is complete.
+    'X-AppVersion': appVersion,
+    'X-PhoneMake': phoneMake,
+    'X-PhoneModel': phoneModel,
+    'X-Platform': 'Web',
+    'X-User-Locale': 'id-ID',
+    'X-User-Type': 'merchant',
+    'sec-ch-ua': '"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'x-DeviceOS': 'Web',
+    'x-appId': appId,
+    'x-uniqueid': crypto.randomUUID(),
   };
 }
 
@@ -40,7 +78,14 @@ function buildHeaders(accessToken) {
 async function requestOtp(localPhone) {
   const { data } = await axios.post(
     `${authUrl}/goid/login/request`,
-    { client_id: clientId, country_code: '+62', phone_number: localPhone },
+    // Bare "62", not "+62"; and login_type is mandatory — without it the API
+    // answers goid:error:missing_field.
+    {
+      client_id: clientId,
+      country_code: '62',
+      phone_number: localPhone,
+      login_type: 'otp',
+    },
     { headers: buildAuthHeaders(), timeout: timeoutMs }
   );
   const otpToken = data?.data?.otp_token || data?.otp_token;

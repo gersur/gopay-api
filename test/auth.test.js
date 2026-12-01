@@ -20,12 +20,24 @@ test('auth headers carry the browser origin the gateway expects', () => {
 
   assert.strictEqual(headers.Origin, 'https://portal.gofoodmerchant.co.id');
   assert.strictEqual(headers.Referer, 'https://portal.gofoodmerchant.co.id/');
-  assert.strictEqual(headers['authentication-type'], 'go-id');
+  assert.strictEqual(headers['Authentication-Type'], 'go-id');
   assert.strictEqual(headers['Content-Type'], 'application/json');
   assert.ok(headers['User-Agent']);
 
-  // The session token is created by this call, so it must not be sent here.
-  assert.strictEqual(headers.Authorization, undefined);
+  // Client identity the dashboard sends; missing these made login answer HTTP 400.
+  assert.strictEqual(headers['X-Platform'], 'Web');
+  assert.strictEqual(headers['x-appId'], config.gojek.appId);
+  assert.strictEqual(headers['X-User-Type'], 'merchant');
+  assert.match(headers['x-uniqueid'], /^[0-9a-f-]{36}$/);
+
+  // GoPay wants the header present but tokenless on the login call.
+  assert.strictEqual(headers.Authorization, 'Bearer');
+
+  // Gateway-validated client identity; without these the JSON body is complete
+  // but the API still answers 400 goid:error:missing_field.
+  assert.strictEqual(headers['X-AppVersion'], config.gojek.appVersion);
+  assert.strictEqual(headers['Gojek-Country-Code'], 'ID');
+  assert.strictEqual(headers['Gojek-Timezone'], 'Asia/Jakarta');
 });
 
 test('auth host and portal origin can be overridden from the environment', () => {
