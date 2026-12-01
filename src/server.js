@@ -4,6 +4,7 @@ const app = require('./app');
 const config = require('./config');
 const logger = require('./utils/logger');
 const session = require('./services/session.service');
+const portal = require('./services/portal.service');
 const claims = require('./stores/claim.store');
 const orders = require('./stores/qris.store');
 
