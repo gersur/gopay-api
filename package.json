@@ -20,6 +20,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "login": "node login.js",
+    "save-session": "node save-session.js",
     "test": "node --test"
   },
   "dependencies": {

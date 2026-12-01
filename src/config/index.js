@@ -81,7 +81,7 @@ module.exports = Object.freeze({
     // token endpoint rejects it (see gojek.client.js).
     appVersion: env('GOJEK_APP_VERSION', 'platform-v3.131.0-93e290ae'),
     phoneMake: env('GOJEK_PHONE_MAKE', 'Windows 10 64-bit'),
-    phoneModel: env('GOJEK_PHONE_MODEL', 'Chrome 149.0.0.0 on Windows 10 64-bit'),
+    phoneModel: env('GOJEK_PHONE_MODEL', 'Firefox 161.0 on Windows 10 64-bit'),
     clientId: env('GOJEK_CLIENT_ID', 'go-biz-web-new'),
     transactionsUrl: env(
       'GOJEK_TRANSACTIONS_URL',
@@ -90,7 +90,7 @@ module.exports = Object.freeze({
     journalsUrl: env('GOJEK_JOURNALS_URL', 'https://api.gobiz.co.id/journals/search'),
     userAgent: env(
       'GOJEK_USER_AGENT',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) Gecko/20100101 Firefox/161.0'
     ),
     timeoutMs: 10 * 1000,
   },

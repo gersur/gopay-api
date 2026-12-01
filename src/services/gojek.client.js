@@ -68,11 +68,9 @@ function buildAuthHeaders() {
     'X-PhoneMake': phoneMake,
     'X-PhoneModel': phoneModel,
     'X-Platform': 'Web',
-    'X-User-Locale': 'id-ID',
+    // Matches the captured portal session (Firefox: no sec-ch-ua headers).
+    'X-User-Locale': 'en-US',
     'X-User-Type': 'merchant',
-    'sec-ch-ua': '"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
     'x-DeviceOS': 'Web',
     'x-appId': appId,
     'x-uniqueid': deviceUniqueId,
@@ -135,13 +133,12 @@ async function postAuth(path, body) {
 
 /** Minta kode OTP (SMS/WA) ke nomor merchant. Mengembalikan { otpToken }. */
 async function requestOtp(localPhone) {
+  // Exactly the three fields the portal sends (HAR): no login_type. Adding one
+  // changed nothing server-side and diverged from the real client.
   const data = await postAuth('/goid/login/request', {
-    // Bare "62", not "+62"; and login_type is mandatory — without it the API
-    // answers goid:error:missing_field.
     client_id: clientId,
     country_code: '62',
     phone_number: localPhone,
-    login_type: 'otp',
   });
   const otpToken = data?.data?.otp_token || data?.otp_token;
   if (!otpToken) throw new Error('Respon permintaan OTP tidak berisi otp_token');
