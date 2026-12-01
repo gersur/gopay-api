@@ -242,6 +242,25 @@ docker compose run --rm gopay-api node login.js   # login OTP sekali
 docker compose up -d
 ```
 
+### 🔑 Login tanpa OTP (sesi dari browser)
+
+`/goid/token` punya rate limit: beberapa percobaan dalam waktu dekat menghasilkan
+`goid:error:ratelimited` dan harus menunggu sekitar 30 menit. Bila OTP sedang tidak
+bisa dipakai, ambil sesi dari browser dan simpan langsung:
+
+1. Buka `https://portal.gofoodmerchant.co.id` dengan DevTools → **Network**, filter `goid/token`.
+2. Login dengan nomor HP + OTP (4 digit, berlaku 12 menit).
+3. Klik request `/goid/token`, buka **Response**, salin `access_token` dan `refresh_token`.
+4. Simpan ke server:
+
+```bash
+docker compose run --rm gopay-api node save-session.js '<access_token>' '<refresh_token>'
+```
+
+Token adalah kredensial: jangan ditaruh di riwayat shell bersama, dan `./data` harus
+tetap `0700` dengan file `0600`. Setelah tersimpan, refresh token memperpanjang sesi
+otomatis — tidak perlu login ulang sampai token itu dicabut.
+
 ### 🐳 Catatan Docker
 
 **Image.** `ghcr.io/gersur/gopay-api` — tag `main` (setiap push ke `main`), `latest`,
